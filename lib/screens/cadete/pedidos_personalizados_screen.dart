@@ -375,6 +375,7 @@ class _PedidosPersonalizadosScreenState
               fillOpacity: 0.30,
               fillOutlineColor: '#B71C1C',
             ),
+            enableInteraction: false,
           );
 
           _capaZonasCreada = true;

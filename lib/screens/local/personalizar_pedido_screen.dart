@@ -1,6 +1,6 @@
 ﻿import 'package:cloud_functions/cloud_functions.dart';
 import 'dart:async';
-import 'dart:io';
+import 'package:yendoo_app/services/google_maps_link_service.dart';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -710,104 +710,7 @@ class _PersonalizarPedidoScreenState extends State<PersonalizarPedidoScreen> {
   }
 
   Future<LatLng?> _coordsFromGoogleMapsLink(String url) async {
-    final direct = _tryParseCoords(url);
-
-    if (direct != null) return direct;
-
-    final resolved = await _resolveFinalUrl(url);
-
-    if (resolved == null) return null;
-
-    return _tryParseCoords(resolved.toString());
-  }
-
-  LatLng? _tryParseCoords(String url) {
-    final s = url.trim();
-
-    final at = RegExp(r'@(-?\d+(?:\.\d+)?),\s*(-?\d+(?:\.\d+)?)');
-    final mAt = at.firstMatch(s);
-
-    if (mAt != null) {
-      final lat = double.tryParse(mAt.group(1) ?? '');
-      final lng = double.tryParse(mAt.group(2) ?? '');
-
-      if (lat != null && lng != null) {
-        return LatLng(lat, lng);
-      }
-    }
-
-    final q = RegExp(
-      r'(?:\?|&)(?:q|query|destination|ll)=(-?\d+(?:\.\d+)?),\s*(-?\d+(?:\.\d+)?)',
-    );
-    final mQ = q.firstMatch(s);
-
-    if (mQ != null) {
-      final lat = double.tryParse(mQ.group(1) ?? '');
-      final lng = double.tryParse(mQ.group(2) ?? '');
-
-      if (lat != null && lng != null) {
-        return LatLng(lat, lng);
-      }
-    }
-
-    final bang = RegExp(r'!3d(-?\d+(?:\.\d+)?)!4d(-?\d+(?:\.\d+)?)');
-    final mB = bang.firstMatch(s);
-
-    if (mB != null) {
-      final lat = double.tryParse(mB.group(1) ?? '');
-      final lng = double.tryParse(mB.group(2) ?? '');
-
-      if (lat != null && lng != null) {
-        return LatLng(lat, lng);
-      }
-    }
-
-    return null;
-  }
-
-  Future<Uri?> _resolveFinalUrl(String input) async {
-    Uri uri;
-
-    try {
-      uri = Uri.parse(input.trim());
-    } catch (_) {
-      return null;
-    }
-
-    if (uri.scheme != 'http' && uri.scheme != 'https') {
-      return null;
-    }
-
-    final client = HttpClient();
-    client.connectionTimeout = const Duration(seconds: 10);
-
-    try {
-      final req = await client.getUrl(uri);
-
-      req.followRedirects = true;
-      req.maxRedirects = 8;
-      req.headers.set(HttpHeaders.userAgentHeader, 'Mozilla/5.0');
-
-      final res = await req.close();
-
-      await res.drain();
-
-      if (res.redirects.isNotEmpty) {
-        Uri current = uri;
-
-        for (final r in res.redirects) {
-          current = current.resolveUri(r.location);
-        }
-
-        return current;
-      }
-
-      return uri;
-    } catch (_) {
-      return null;
-    } finally {
-      client.close(force: true);
-    }
+    return await GoogleMapsLinkService.obtenerCoordenadas(url);
   }
 
   void _irAVerCadetes() async {

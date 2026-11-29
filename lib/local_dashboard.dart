@@ -2,6 +2,7 @@
 import 'package:geolocator/geolocator.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 
 import 'package:maplibre_gl/maplibre_gl.dart' as maplibre;
 
@@ -420,6 +421,59 @@ class _LocalDashboardState extends State<LocalDashboard> {
               _mapStyleLoaded = true;
               await _dibujarMarkers();
             },
+          ),
+          // Saldo prepago visible en la pantalla principal del local.
+          Positioned(
+            top: MediaQuery.of(context).padding.top + 12,
+            right: 12,
+            child: SafeArea(
+              top: false,
+              child: Material(
+                color: Colors.white,
+                elevation: 4,
+                borderRadius: BorderRadius.circular(12),
+                child: Padding(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+                  child: StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+                    stream: FirebaseAuth.instance.currentUser == null
+                        ? null
+                        : FirebaseFirestore.instance
+                            .collection('usuarios')
+                            .doc(FirebaseAuth.instance.currentUser!.uid)
+                            .snapshots(),
+                    builder: (context, snapshot) {
+                      final datos = snapshot.data?.data();
+                      final saldoRaw = datos?['saldo'];
+                      final saldo = saldoRaw is num
+                          ? saldoRaw
+                          : num.tryParse(saldoRaw?.toString() ?? '');
+                      final textoSaldo = snapshot.hasError
+                          ? 'No disponible'
+                          : saldo == null
+                              ? 'Consultando...'
+                              : '\$${saldo.toStringAsFixed(0)}';
+                      return Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(Icons.account_balance_wallet_outlined,
+                              color: Colors.blueAccent, size: 23),
+                          const SizedBox(width: 8),
+                          Text(
+                            'Saldo disponible: $textoSaldo',
+                            style: const TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.bold,
+                              color: Colors.black87,
+                            ),
+                          ),
+                        ],
+                      );
+                    },
+                  ),
+                ),
+              ),
+            ),
           ),
           if (_buttonsVisible)
             Positioned(
