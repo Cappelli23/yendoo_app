@@ -1,5 +1,7 @@
-﻿import 'package:flutter/material.dart';
+import 'feriados_admin_screen.dart';
+import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'zonas_lluvia_admin_screen.dart';
 
 class AdminDashboardScreen extends StatelessWidget {
   const AdminDashboardScreen({super.key});
@@ -200,6 +202,30 @@ class AdminDashboardScreen extends StatelessWidget {
                       '/zonasRojasAdmin',
                     ),
                     color: const Color(0xFFE53935),
+                  ),
+                  _responsiveButton(
+                    context,
+                    Icons.cloudy_snowing,
+                    'Administrar zonas de lluvia',
+                    () => Navigator.push(
+                      context,
+                      MaterialPageRoute<void>(
+                        builder: (_) => const ZonasLluviaAdminScreen(),
+                      ),
+                    ),
+                    color: const Color(0xFF00AEEF),
+                  ),
+                  _responsiveButton(
+                    context,
+                    Icons.calendar_month_rounded,
+                    'Modo feriado',
+                    () => Navigator.push(
+                      context,
+                      MaterialPageRoute<void>(
+                        builder: (_) => const FeriadosAdminScreen(),
+                      ),
+                    ),
+                    color: const Color(0xFF00AEEF),
                   ),
                   const SizedBox(height: 30),
                   const Padding(

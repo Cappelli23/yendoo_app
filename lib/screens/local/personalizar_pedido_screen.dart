@@ -1,4 +1,4 @@
-﻿import 'package:cloud_functions/cloud_functions.dart';
+import 'package:cloud_functions/cloud_functions.dart';
 import 'dart:async';
 import 'package:yendoo_app/services/google_maps_link_service.dart';
 
@@ -186,6 +186,11 @@ class _PersonalizarPedidoScreenState extends State<PersonalizarPedidoScreen> {
 
   double? _distKm;
   int? _montoTotal;
+  int _plusLluvia = 0;
+  int _recargoFeriado = 0;
+  int _solicitudCotizacion = 0;
+  bool _cotizando = false;
+  String? _errorCotizacion;
   bool _guardando = false;
   String? _clientOrderId;
 
@@ -466,44 +471,100 @@ class _PersonalizarPedidoScreenState extends State<PersonalizarPedidoScreen> {
         });
   }
 
-  void _actualizarDistanciaMonto() {
-    if (_localPos == null || _destinoTmp == null) {
-      return;
-    }
+  Future<void> _actualizarDistanciaMonto() async {
+    final destino = _destinoTmp;
+    if (_localPos == null || destino == null || !mounted) return;
 
-    final metros = const Distance().as(
-      LengthUnit.Meter,
-      _localPos!,
-      _destinoTmp!,
-    );
-
-    final distRedondeada = ((metros / 100).ceil()) / 10.0;
-    int monto;
-
-    if (distRedondeada <= 1.0) {
-      monto = 80;
-    } else if (distRedondeada <= 2.0) {
-      monto = 100;
-    } else if (distRedondeada <= 3.0) {
-      monto = 120;
-    } else if (distRedondeada <= 4.0) {
-      monto = 140;
-    } else if (distRedondeada <= 5.0) {
-      monto = 160;
-    } else if (distRedondeada <= 6.0) {
-      monto = 180;
-    } else if (distRedondeada <= 7.0) {
-      monto = 200;
-    } else if (distRedondeada <= 8.0) {
-      monto = 220;
-    } else {
-      monto = 240;
-    }
+    final solicitud = ++_solicitudCotizacion;
 
     setState(() {
-      _distKm = distRedondeada;
-      _montoTotal = monto;
+      _cotizando = true;
+      _distKm = null;
+      _montoTotal = null;
+      _plusLluvia = 0;
+      _recargoFeriado = 0;
+      _errorCotizacion = null;
     });
+
+    try {
+      final callable = FirebaseFunctions.instanceFor(
+        region: 'southamerica-east1',
+      ).httpsCallable('cotizarPedidoYendo');
+
+      final resultado = await callable.call({
+        'ubicacionDestino': {
+          'lat': destino.latitude,
+          'lng': destino.longitude,
+        },
+      });
+
+      if (!mounted ||
+          solicitud != _solicitudCotizacion ||
+          _destinoTmp != destino) {
+        return;
+      }
+
+      final datos = resultado.data;
+      final costo = datos['costoEnvio'];
+      final distancia = datos['distanciaKm'];
+      final plus = datos['plusLluvia'];
+      final recargo = datos['recargoFeriado'] ?? 0;
+
+      if (recargo is! num ||
+          !recargo.isFinite ||
+          recargo < 0 ||
+          recargo % 1 != 0) {
+        throw StateError('Recargo de feriado invalido.');
+      }
+
+      if (costo is! num ||
+          distancia is! num ||
+          plus is! num ||
+          costo < 0 ||
+          plus < 0 ||
+          !costo.isFinite ||
+          !distancia.isFinite ||
+          !plus.isFinite ||
+          costo % 1 != 0 ||
+          plus % 1 != 0 ||
+          distancia < 0 ||
+          distancia > 8.5) {
+        throw StateError('Cotizacion invalida.');
+      }
+
+      setState(() {
+        _montoTotal = costo.toInt();
+        _distKm = distancia.toDouble();
+        _plusLluvia = plus.toInt();
+        _recargoFeriado = recargo.toInt();
+      });
+    } on FirebaseFunctionsException catch (e) {
+      if (!mounted ||
+          solicitud != _solicitudCotizacion ||
+          _destinoTmp != destino) {
+        return;
+      }
+
+      setState(() {
+        _errorCotizacion = e.message ?? 'No se pudo calcular el envio.';
+      });
+    } catch (e) {
+      if (!mounted ||
+          solicitud != _solicitudCotizacion ||
+          _destinoTmp != destino) {
+        return;
+      }
+
+      setState(() {
+        _errorCotizacion = 'No se pudo calcular el envio.';
+      });
+    } finally {
+      if (mounted &&
+          solicitud == _solicitudCotizacion &&
+          _destinoTmp == destino) {
+        setState(() => _cotizando = false);
+      }
+    }
   }
 
   Future<void> _confirmarPedido() async {
@@ -578,6 +639,7 @@ class _PersonalizarPedidoScreenState extends State<PersonalizarPedidoScreen> {
 
       final resultado = await callable.call({
         'orderId': orderId,
+        'costoEsperado': _montoTotal!,
         'tipo': 'personalizado',
         'cliente': _clienteCtl.text.trim(),
         'telefonoCliente': _telefonoCtl.text.trim(),
@@ -602,6 +664,10 @@ class _PersonalizarPedidoScreenState extends State<PersonalizarPedidoScreen> {
         return;
       }
     } on FirebaseFunctionsException catch (e) {
+      if (!mounted) return;
+      if (e.code == 'failed-precondition') {
+        await _actualizarDistanciaMonto();
+      }
       if (!mounted) return;
 
       ScaffoldMessenger.of(context).showSnackBar(
@@ -631,6 +697,11 @@ class _PersonalizarPedidoScreenState extends State<PersonalizarPedidoScreen> {
       _destinoTmp = null;
       _distKm = null;
       _montoTotal = null;
+      _plusLluvia = 0;
+      _recargoFeriado = 0;
+      _solicitudCotizacion++;
+      _cotizando = false;
+      _errorCotizacion = null;
     });
 
     _clienteCtl.clear();
@@ -653,6 +724,7 @@ class _PersonalizarPedidoScreenState extends State<PersonalizarPedidoScreen> {
   }
 
   Future<void> _marcarDesdeLink() async {
+    if (_guardando || _marcandoDesdeLink) return;
     final raw = _linkCtl.text.trim();
 
     if (raw.isEmpty) {
@@ -682,7 +754,7 @@ class _PersonalizarPedidoScreenState extends State<PersonalizarPedidoScreen> {
         return;
       }
 
-      if (!mounted) return;
+      if (!mounted || _guardando) return;
 
       setState(() {
         _destinoTmp = coords;
@@ -895,6 +967,7 @@ class _PersonalizarPedidoScreenState extends State<PersonalizarPedidoScreen> {
               await _dibujarMarkers();
             },
             onMapClick: (_, point) async {
+              if (_guardando || _marcandoDesdeLink) return;
               setState(() {
                 _destinoTmp = LatLng(
                   point.latitude,
@@ -1150,6 +1223,46 @@ class _PersonalizarPedidoScreenState extends State<PersonalizarPedidoScreen> {
                           ],
                         ),
                       const SizedBox(height: 12),
+                      if (_cotizando)
+                        const Padding(
+                          padding: EdgeInsets.all(8),
+                          child: Text('Calculando tarifa actual...'),
+                        ),
+                      if (_errorCotizacion != null) ...[
+                        Text(
+                          _errorCotizacion!,
+                          style: const TextStyle(color: Colors.red),
+                        ),
+                        TextButton(
+                          onPressed:
+                              _guardando ? null : _actualizarDistanciaMonto,
+                          child: const Text('Reintentar cotizacion'),
+                        ),
+                      ],
+                      if (_recargoFeriado > 0 && _montoTotal != null)
+                        Padding(
+                          padding: const EdgeInsets.all(8),
+                          child: Text(
+                            'Recargo de feriado: +\$$_recargoFeriado',
+                            style: const TextStyle(
+                              color: Colors.deepOrange,
+                              fontWeight: FontWeight.bold,
+                              fontSize: 16,
+                            ),
+                          ),
+                        ),
+                      if (_plusLluvia > 0 && _montoTotal != null)
+                        Padding(
+                          padding: const EdgeInsets.all(8),
+                          child: Text(
+                            'Plus de lluvia: +\$$_plusLluvia',
+                            style: const TextStyle(
+                              color: Color(0xFF00AEEF),
+                              fontWeight: FontWeight.bold,
+                              fontSize: 16,
+                            ),
+                          ),
+                        ),
                       if (_distKm != null && _montoTotal != null)
                         StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
                           stream: _saldoStream,
@@ -1206,7 +1319,10 @@ class _PersonalizarPedidoScreenState extends State<PersonalizarPedidoScreen> {
                           },
                         ),
                       ElevatedButton.icon(
-                        onPressed: _guardando ? null : _confirmarPedido,
+                        onPressed:
+                            _guardando || _cotizando || _montoTotal == null
+                                ? null
+                                : _confirmarPedido,
                         icon: _guardando
                             ? const SizedBox(
                                 width: 18,

@@ -26,8 +26,8 @@ android {
         targetSdk = 36
 
         // ⬆️ Subí la versión para la actualización
-        versionCode = 125                           // ← mayor que 102
-        versionName = "1.0.13"
+        versionCode = 126                           // ← mayor que 102
+        versionName = "1.0.14"
 
         multiDexEnabled = true
     }

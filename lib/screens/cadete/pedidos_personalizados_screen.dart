@@ -1,4 +1,5 @@
-﻿// lib/screens/cadete/pedidos_personalizados_screen.dart
+import 'ganancia_cadete_widget.dart';
+// lib/screens/cadete/pedidos_personalizados_screen.dart
 import 'dart:async';
 import 'dart:io';
 
@@ -46,6 +47,7 @@ class _PedidosPersonalizadosScreenState
   String? _selLocalId;
   String? _selEstado;
   int? _selMontoCadete;
+  Map<String, dynamic> _selDatosTarifa = const {};
   String? _selDireccionLocal;
   String? _selTelefonoCliente;
   String? _selTelefonoLocal;
@@ -73,6 +75,22 @@ class _PedidosPersonalizadosScreenState
 
   // ✅ Regla única: total = cadete + 15
   static const int _gananciaYendo = 15;
+
+  int _gananciaGuardada(Map<String, dynamic> datos) {
+    final total = _toInt(datos['montoTotal']);
+    final cadete = _toInt(datos['montoCadete']);
+    final ganancia = _toInt(datos['montoGananciaAdmin']);
+
+    if (total != null && cadete != null && cadete >= 0 && total >= cadete) {
+      return total - cadete;
+    }
+
+    if (ganancia != null && ganancia >= 0) {
+      return ganancia;
+    }
+
+    return _gananciaYendo;
+  }
 
   static const String _mapStyle = '''
 {
@@ -608,10 +626,10 @@ class _PedidosPersonalizadosScreenState
 
         // ✅ Deducción por regla fija +/-5
         if (montoCad == null && montoTot != null) {
-          montoCad = montoTot - _gananciaYendo;
+          montoCad = montoTot - _gananciaGuardada(data);
         }
         if (montoTot == null && montoCad != null) {
-          montoTot = montoCad + _gananciaYendo;
+          montoTot = montoCad + _gananciaGuardada(data);
         }
 
         // ✅ Si falta distanciaMostrable o montos => pedido viejo mal generado, NO aceptar
@@ -643,7 +661,7 @@ class _PedidosPersonalizadosScreenState
           if (kmReal != null) 'distanciaKmReal': kmReal,
           'montoCadete': montoCad,
           'montoTotal': montoTot,
-          'montoGananciaAdmin': _gananciaYendo,
+          'montoGananciaAdmin': _gananciaGuardada(data),
 
           // compat
           if (kmReal != null) 'distancia_km': kmReal,
@@ -740,10 +758,10 @@ class _PedidosPersonalizadosScreenState
 
         // ✅ Deducción por regla fija +/-5
         if (montoCad == null && montoTot != null) {
-          montoCad = montoTot - _gananciaYendo;
+          montoCad = montoTot - _gananciaGuardada(pedidoData);
         }
         if (montoTot == null && montoCad != null) {
-          montoTot = montoCad + _gananciaYendo;
+          montoTot = montoCad + _gananciaGuardada(pedidoData);
         }
 
         if (kmMost == null || montoCad == null || montoTot == null) {
@@ -792,7 +810,7 @@ class _PedidosPersonalizadosScreenState
 
             'montoTotal': montoTot,
             'montoCadete': montoCad,
-            'montoGananciaAdmin': _gananciaYendo,
+            'montoGananciaAdmin': _gananciaGuardada(pedidoData),
 
             // compat
             'distancia_km': kmReal ?? kmMost,
@@ -809,8 +827,18 @@ class _PedidosPersonalizadosScreenState
             'kmTarifaLocal': kmMost,
             if (kmReal != null) 'distanciaKmReal': kmReal,
             'montoTotal': montoTot,
-            'montoGananciaAdmin': _gananciaYendo,
-            'fecha': now,
+            if (pedidoData.containsKey('plusLluvia'))
+              'plusLluvia': pedidoData['plusLluvia'],
+            if (pedidoData.containsKey('tarifaBase'))
+              'tarifaBase': pedidoData['tarifaBase'],
+            if (pedidoData.containsKey('feriadoActivo'))
+              'feriadoActivo': pedidoData['feriadoActivo'],
+            if (pedidoData.containsKey('porcentajeFeriado'))
+              'porcentajeFeriado': pedidoData['porcentajeFeriado'],
+            if (pedidoData.containsKey('recargoFeriado'))
+              'recargoFeriado': pedidoData['recargoFeriado'],
+            'montoGananciaAdmin': _gananciaGuardada(pedidoData),
+            'fecha': FieldValue.serverTimestamp(),
             'estado': _estadoEntregadoLegacy,
             'cadeteNombre': nombreCadete,
             'idCadete': idCadete,
@@ -827,7 +855,17 @@ class _PedidosPersonalizadosScreenState
             'kmTarifaCadete': kmMost,
             if (kmReal != null) 'distanciaKmReal': kmReal,
             'montoCadete': montoCad,
-            'fecha': now,
+            if (pedidoData.containsKey('plusLluvia'))
+              'plusLluvia': pedidoData['plusLluvia'],
+            if (pedidoData.containsKey('tarifaBase'))
+              'tarifaBase': pedidoData['tarifaBase'],
+            if (pedidoData.containsKey('feriadoActivo'))
+              'feriadoActivo': pedidoData['feriadoActivo'],
+            if (pedidoData.containsKey('porcentajeFeriado'))
+              'porcentajeFeriado': pedidoData['porcentajeFeriado'],
+            if (pedidoData.containsKey('recargoFeriado'))
+              'recargoFeriado': pedidoData['recargoFeriado'],
+            'fecha': FieldValue.serverTimestamp(),
             'estado': _estadoEntregadoLegacy,
             'localNombre': nombreLocal,
           },
@@ -991,6 +1029,7 @@ class _PedidosPersonalizadosScreenState
       _selId = _selCliente = _selLocalId = _selEstado = null;
       _selDestino = null;
       _selMontoCadete = null;
+      _selDatosTarifa = const {};
       _selDireccionLocal = null;
       _selTelefonoCliente = null;
       _selTelefonoLocal = null;
@@ -1137,7 +1176,7 @@ class _PedidosPersonalizadosScreenState
     int? montoCad = _toInt(data['montoCadete']);
     final montoTot = _toInt(data['montoTotal']);
     if (montoCad == null && montoTot != null) {
-      montoCad = montoTot - _gananciaYendo;
+      montoCad = montoTot - _gananciaGuardada(data);
     }
 
     if (!mounted) return;
@@ -1146,6 +1185,7 @@ class _PedidosPersonalizadosScreenState
       _selDestino = destino;
       _selCliente = (data['cliente'] ?? '').toString();
       _selMontoCadete = montoCad;
+      _selDatosTarifa = Map<String, dynamic>.from(data);
       _selLocalId = idLocalPedido;
       _selEstado = estado;
       _selDireccionLocal = direccionLoc;
@@ -1297,8 +1337,10 @@ class _PedidosPersonalizadosScreenState
                             _selDireccionLocal!.isNotEmpty)
                           Text('Dirección: $_selDireccionLocal'),
                         if (_selMontoCadete != null)
-                          Text(
-                              'Pago al cadete: \$${_selMontoCadete.toString()}')
+                          GananciaCadeteWidget(
+                            monto: _selMontoCadete!,
+                            datos: _selDatosTarifa,
+                          )
                         else
                           const Text('Pago al cadete: (sin monto guardado)'),
                         if (tiempoPreparacion != null)

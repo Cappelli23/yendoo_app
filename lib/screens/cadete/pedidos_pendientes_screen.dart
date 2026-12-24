@@ -1,4 +1,5 @@
-﻿// lib/screens/cadete/pedidos_pendientes_screen.dart
+import 'ganancia_cadete_widget.dart';
+// lib/screens/cadete/pedidos_pendientes_screen.dart
 import 'dart:async';
 import 'dart:io';
 
@@ -409,6 +410,22 @@ class _PedidosPendientesScreenState extends State<PedidosPendientesScreen> {
 
   // ✅ Regla única: total = cadete + 15
   static const int _gananciaYendo = 15;
+
+  int _gananciaGuardada(Map<String, dynamic> datos) {
+    final total = _toInt(datos['montoTotal']);
+    final cadete = _toInt(datos['montoCadete']);
+    final ganancia = _toInt(datos['montoGananciaAdmin']);
+
+    if (total != null && cadete != null && cadete >= 0 && total >= cadete) {
+      return total - cadete;
+    }
+
+    if (ganancia != null && ganancia >= 0) {
+      return ganancia;
+    }
+
+    return _gananciaYendo;
+  }
 
   // ✅ Zooms fijos del mapa: 11, 13, 15 y 17
   Future<void> _irAZoom(double zoom) async {
@@ -900,6 +917,12 @@ class _PedidosPendientesScreenState extends State<PedidosPendientesScreen> {
         if (montoCadFinal == null ||
             montoTotFinal == null ||
             kmMostFinal == null) {
+          if ((_toInt(data['recargoFeriado']) ?? 0) > 0 ||
+              (_toInt(data['plusLluvia']) ?? 0) > 0) {
+            throw Exception(
+              'Pedido con recargos sin datos completos. Contacta a Yendo.',
+            );
+          }
           final uO = data['ubicacionOrigen'];
           final uD = data['ubicacionDestino'];
           if (uO is Map &&
@@ -970,7 +993,7 @@ class _PedidosPendientesScreenState extends State<PedidosPendientesScreen> {
           },
           if (montoCadFinal != null) 'montoCadete': montoCadFinal,
           if (montoTotFinal != null) 'montoTotal': montoTotFinal,
-          'montoGananciaAdmin': _gananciaYendo,
+          'montoGananciaAdmin': _gananciaGuardada(data),
           if (kmMostFinal != null) 'distanciaKmMostrable': kmMostFinal,
           if (kmRealFinal != null) 'distanciaKmReal': kmRealFinal,
           if (kmRealFinal != null) 'distancia_km': kmRealFinal,
@@ -1026,6 +1049,14 @@ class _PedidosPendientesScreenState extends State<PedidosPendientesScreen> {
 
         // guard anti-duplicado
         if (pedidoData['pasadoAHistorial'] == true) return;
+
+        if (pedidoData['idCadete'] != cadete.uid) {
+          throw Exception('Este pedido pertenece a otro cadete.');
+        }
+
+        if ((pedidoData['idLocal'] ?? pedidoData['localId']) != uidLocal) {
+          throw Exception('El local del pedido no coincide.');
+        }
 
         final clientePedido = (pedidoData['cliente'] ?? 'Cliente').toString();
 
@@ -1091,7 +1122,7 @@ class _PedidosPendientesScreenState extends State<PedidosPendientesScreen> {
             // envío legacy
             'montoTotal': montoTot,
             'montoCadete': montoCad,
-            'montoGananciaAdmin': _gananciaYendo,
+            'montoGananciaAdmin': _gananciaGuardada(pedidoData),
 
             // ✅ admin: venta/envío/total (2da app)
             if (subtotal != null) 'subtotal': subtotal,
@@ -1116,7 +1147,17 @@ class _PedidosPendientesScreenState extends State<PedidosPendientesScreen> {
 
             // envío legacy
             'montoTotal': montoTot,
-            'montoGananciaAdmin': _gananciaYendo,
+            if (pedidoData.containsKey('plusLluvia'))
+              'plusLluvia': pedidoData['plusLluvia'],
+            if (pedidoData.containsKey('tarifaBase'))
+              'tarifaBase': pedidoData['tarifaBase'],
+            if (pedidoData.containsKey('feriadoActivo'))
+              'feriadoActivo': pedidoData['feriadoActivo'],
+            if (pedidoData.containsKey('porcentajeFeriado'))
+              'porcentajeFeriado': pedidoData['porcentajeFeriado'],
+            if (pedidoData.containsKey('recargoFeriado'))
+              'recargoFeriado': pedidoData['recargoFeriado'],
+            'montoGananciaAdmin': _gananciaGuardada(pedidoData),
 
             // ✅ admin: venta/envío/total (2da app)
             if (subtotal != null) 'subtotal': subtotal,
@@ -1124,7 +1165,7 @@ class _PedidosPendientesScreenState extends State<PedidosPendientesScreen> {
             if (totalPedido != null) 'total': totalPedido,
             ...pagoExtra,
 
-            'fecha': now,
+            'fecha': FieldValue.serverTimestamp(),
             'estado': 'entregado',
             'cadeteNombre': nombreCadete,
             'idCadete': idCadete,
@@ -1141,7 +1182,17 @@ class _PedidosPendientesScreenState extends State<PedidosPendientesScreen> {
             'distanciaKmMostrable': kmMost,
             if (kmReal != null) 'distanciaKmReal': kmReal,
             'montoCadete': montoCad,
-            'fecha': now,
+            if (pedidoData.containsKey('plusLluvia'))
+              'plusLluvia': pedidoData['plusLluvia'],
+            if (pedidoData.containsKey('tarifaBase'))
+              'tarifaBase': pedidoData['tarifaBase'],
+            if (pedidoData.containsKey('feriadoActivo'))
+              'feriadoActivo': pedidoData['feriadoActivo'],
+            if (pedidoData.containsKey('porcentajeFeriado'))
+              'porcentajeFeriado': pedidoData['porcentajeFeriado'],
+            if (pedidoData.containsKey('recargoFeriado'))
+              'recargoFeriado': pedidoData['recargoFeriado'],
+            'fecha': FieldValue.serverTimestamp(),
             'estado': 'entregado',
             'localNombre': nombreLocal,
           },
@@ -1639,10 +1690,9 @@ class _PedidosPendientesScreenState extends State<PedidosPendientesScreen> {
                                         _toInt(d['montoCadete']);
                                     if (pagoGuardado != null &&
                                         pagoGuardado > 0) {
-                                      return Text(
-                                        'Pago al cadete: \$${pagoGuardado.toString()}',
-                                        style: const TextStyle(
-                                            fontWeight: FontWeight.w700),
+                                      return GananciaCadeteWidget(
+                                        monto: pagoGuardado,
+                                        datos: d,
                                       );
                                     }
                                     return const Text(

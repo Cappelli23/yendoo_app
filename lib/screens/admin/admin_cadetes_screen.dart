@@ -1,6 +1,6 @@
-﻿import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
-import 'package:intl/intl.dart';
+import '../cadete/historial_pedidos_cadete_screen.dart';
 
 class AdminCadetesScreen extends StatefulWidget {
   const AdminCadetesScreen({super.key});
@@ -22,75 +22,17 @@ class _AdminCadetesScreenState extends State<AdminCadetesScreen> {
         .then((s) => s.docs);
   }
 
-  Future<void> _mostrarHistorial(String cadeteId, String nombre) async {
-    final snap = await FirebaseFirestore.instance
-        .collection('usuarios')
-        .doc(cadeteId)
-        .collection('historial')
-        .orderBy('fecha', descending: true)
-        .limit(200)
-        .get();
-
-    final docs = snap.docs;
-    if (!mounted) return;
-
-    // Agrupar por dÃ­a
-    final Map<String, List<Map<String, dynamic>>> agrupado = {};
-    for (var doc in docs) {
-      final data = doc.data();
-      final fecha = (data['fecha'] as Timestamp?)?.toDate();
-      if (fecha == null) continue;
-
-      final dia = DateFormat('dd/MM/yyyy').format(fecha);
-      agrupado[dia] = [...agrupado[dia] ?? [], data];
-    }
-
-    showDialog(
-      context: context,
-      builder: (_) => AlertDialog(
-        title: Text('Historial de $nombre'),
-        content: SizedBox(
-          width: double.maxFinite,
-          child: ListView(
-            shrinkWrap: true,
-            children: agrupado.entries.map((entry) {
-              final dia = entry.key;
-              final pedidos = entry.value;
-
-              final totalDia = pedidos.fold<double>(
-                0,
-                (suma, d) => suma + (d['montoCadete'] ?? 0).toDouble(),
-              );
-
-              return ExpansionTile(
-                title: Text('$dia “ ${pedidos.length} entregas'),
-                subtitle: Text('Total: \$${totalDia.toStringAsFixed(0)}'),
-                children: pedidos.map((d) {
-                  final cliente = d['cliente'] ?? '';
-                  final local = d['nombreLocal'] ?? '';
-                  final fecha = (d['fecha'] as Timestamp).toDate();
-                  final distancia =
-                      d['distancia_km']?.toStringAsFixed(1) ?? '?';
-                  final monto = (d['montoCadete'] ?? 0).toDouble();
-
-                  return ListTile(
-                    dense: true,
-                    title: Text('$cliente “ \$${monto.toStringAsFixed(0)}'),
-                    subtitle: Text(
-                      '$local â€¢ $distancia km\n${DateFormat('HH:mm').format(fecha)}',
-                    ),
-                  );
-                }).toList(),
-              );
-            }).toList(),
-          ),
+  Future<void> _mostrarHistorial(
+    String cadeteId,
+    String nombre,
+  ) async {
+    await Navigator.push(
+      context,
+      MaterialPageRoute<void>(
+        builder: (_) => HistorialPedidosCadeteScreen(
+          cadeteUid: cadeteId,
+          verDetalleAntiguo: true,
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Cerrar'),
-          ),
-        ],
       ),
     );
   }
@@ -137,4 +79,3 @@ class _AdminCadetesScreenState extends State<AdminCadetesScreen> {
     );
   }
 }
-

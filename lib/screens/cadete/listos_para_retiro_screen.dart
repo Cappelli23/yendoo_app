@@ -1,9 +1,8 @@
-﻿// lib/screens/cadete/listos_para_retiro_screen.dart
+// lib/screens/cadete/listos_para_retiro_screen.dart
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
-import 'package:latlong2/latlong.dart';
 
 class ListosParaRetiroScreen extends StatelessWidget {
   const ListosParaRetiroScreen({super.key});
@@ -20,9 +19,6 @@ class ListosParaRetiroScreen extends StatelessWidget {
     if (v is num) return v.toDouble();
     return def;
   }
-
-  double _kmEntre(LatLng a, LatLng b) =>
-      const Distance().as(LengthUnit.Kilometer, a, b);
 
   Color _estadoColor(ColorScheme scheme, String e) {
     switch (e) {
@@ -43,150 +39,144 @@ class ListosParaRetiroScreen extends StatelessWidget {
     }
   }
 
-  Map<String, double> _calcularPrecios(double km) {
-    if (km <= 1.0) return {'local': 70, 'cadete': 65};
-    if (km <= 2.0) return {'local': 90, 'cadete': 85};
-    if (km <= 3.0) return {'local': 110, 'cadete': 105};
-    if (km <= 4.0) return {'local': 130, 'cadete': 125};
-    if (km <= 5.0) return {'local': 150, 'cadete': 145};
-    if (km <= 6.0) return {'local': 170, 'cadete': 165};
-    if (km <= 7.0) return {'local': 190, 'cadete': 185};
-    if (km <= 8.0) return {'local': 210, 'cadete': 205};
-    if (km <= 8.5) return {'local': 230, 'cadete': 225};
-    return {'local': 230, 'cadete': 225};
-  }
-
   // Mueve a historial + borra de pedidosEnCurso (igual que en la pantalla del mapa)
   Future<void> _entregarPedido(
     BuildContext context, {
     required String docId,
-    required Map<String, dynamic> data,
   }) async {
     final messenger = ScaffoldMessenger.of(context);
     final cadete = FirebaseAuth.instance.currentUser;
     if (cadete == null) return;
 
-    // Ã¢Å“â€¦ Revalidar estado en servidor por si quedÃƒÂ³ desactualizado
-    final refEnCurso =
-        FirebaseFirestore.instance.collection('pedidosEnCurso').doc(docId);
-    final snapLatest = await refEnCurso.get();
-    final estadoActual = (snapLatest.data()?['estado'] ?? '').toString();
-    if (estadoActual != 'entregado_al_cadete') {
-      messenger.showSnackBar(
-        const SnackBar(
-          content:
-              Text('El local aún no te entregó el pedido. Espera la entrega.'),
-        ),
-      );
-      return;
+    final db = FirebaseFirestore.instance;
+    final refEnCurso = db.collection('pedidosEnCurso').doc(docId);
+
+    try {
+      await db.runTransaction((txn) async {
+        final snap = await txn.get(refEnCurso);
+        final data = snap.data();
+
+        if (data == null) {
+          throw StateError('El pedido ya fue procesado.');
+        }
+
+        if (data['idCadete'] != cadete.uid) {
+          throw StateError('Este pedido pertenece a otro cadete.');
+        }
+
+        if (data['estado'] != 'entregado_al_cadete') {
+          throw StateError('El local aun no te entrego el pedido.');
+        }
+
+        final idLocal = (data['idLocal'] ?? data['localId'] ?? '').toString();
+
+        final precioLocal = data['montoTotal'];
+        final precioCadete = data['montoCadete'];
+
+        final km = data['distanciaKmMostrable'] ??
+            data['distancia_km'] ??
+            data['distanciaKmReal'];
+
+        if (idLocal.isEmpty ||
+            precioLocal is! num ||
+            precioCadete is! num ||
+            km is! num ||
+            !precioLocal.isFinite ||
+            !precioCadete.isFinite ||
+            !km.isFinite ||
+            precioLocal < 0 ||
+            precioCadete < 0 ||
+            km < 0) {
+          throw StateError(
+            'El pedido no tiene importes validos guardados. Contacta a Yendo.',
+          );
+        }
+
+        final localRef = db.collection('usuarios').doc(idLocal);
+        final cadeteRef = db.collection('usuarios').doc(cadete.uid);
+
+        final localDoc = await txn.get(localRef);
+        final cadeteDoc = await txn.get(cadeteRef);
+
+        final nombreLocal = (localDoc.data()?['nombre'] ?? 'Local').toString();
+
+        final nombreCadete =
+            (cadeteDoc.data()?['nombre'] ?? 'Cadete').toString();
+
+        final idCadete = (cadeteDoc.data()?['id'] ?? cadete.uid).toString();
+
+        final cliente =
+            (data['clienteNombre'] ?? data['cliente'] ?? 'Cliente').toString();
+
+        final now = Timestamp.now();
+
+        final datosLluvia = <String, dynamic>{
+          'montoGananciaAdmin': precioLocal - precioCadete,
+          if (data.containsKey('feriadoActivo'))
+            'feriadoActivo': data['feriadoActivo'],
+          if (data.containsKey('porcentajeFeriado'))
+            'porcentajeFeriado': data['porcentajeFeriado'],
+          if (data.containsKey('recargoFeriado'))
+            'recargoFeriado': data['recargoFeriado'],
+          if (data.containsKey('plusLluvia')) 'plusLluvia': data['plusLluvia'],
+          if (data.containsKey('tarifaBase')) 'tarifaBase': data['tarifaBase'],
+        };
+
+        txn.set(
+          db.collection('pedidos').doc(docId),
+          {
+            ...data,
+            ...datosLluvia,
+            'estado': 'entregado',
+            'fechaEntregado': now,
+            'distancia_km': data['distancia_km'] ?? km,
+            'montoTotal': precioLocal,
+            'montoCadete': precioCadete,
+          },
+        );
+
+        txn.set(
+          localRef.collection('historial').doc(docId),
+          {
+            ...datosLluvia,
+            'cliente': cliente,
+            'distancia': km,
+            'montoTotal': precioLocal,
+            'fecha': now,
+            'estado': 'entregado',
+            'cadeteNombre': nombreCadete,
+            'idCadete': idCadete,
+          },
+        );
+
+        txn.set(
+          cadeteRef.collection('historial').doc(docId),
+          {
+            ...datosLluvia,
+            'cliente': cliente,
+            'distancia': km,
+            'montoCadete': precioCadete,
+            'fecha': now,
+            'estado': 'entregado',
+            'localNombre': nombreLocal,
+          },
+        );
+
+        txn.delete(refEnCurso);
+      });
+
+      if (messenger.mounted) {
+        messenger.showSnackBar(
+          const SnackBar(content: Text('Pedido entregado')),
+        );
+      }
+    } catch (e) {
+      if (messenger.mounted) {
+        messenger.showSnackBar(
+          SnackBar(content: Text('No se pudo entregar: $e')),
+        );
+      }
     }
-
-    final idLocal =
-        (data['idLocal'] ?? data['localId'] ?? '').toString(); // fallback
-
-    // destino (cliente)
-    final uDest = data['ubicacionDestino'];
-    final double? dLat =
-        (uDest is Map ? (uDest['lat'] as num?)?.toDouble() : null);
-    final double? dLng =
-        (uDest is Map ? (uDest['lng'] as num?)?.toDouble() : null);
-    if (dLat == null || dLng == null) {
-      messenger.showSnackBar(
-        const SnackBar(content: Text('No se encontró destino del pedido.')),
-      );
-      return;
-    }
-    final destino = LatLng(dLat, dLng);
-
-    // origen (local)
-    final locDoc = await FirebaseFirestore.instance
-        .collection('usuarios')
-        .doc(idLocal)
-        .get();
-    final uLoc = locDoc.data()?['ubicacion'];
-    final double? oLat =
-        (uLoc is Map ? (uLoc['lat'] as num?)?.toDouble() : null);
-    final double? oLng =
-        (uLoc is Map ? (uLoc['lng'] as num?)?.toDouble() : null);
-    if (oLat == null || oLng == null) {
-      messenger.showSnackBar(
-        const SnackBar(content: Text('No se encontró ubicación del local.')),
-      );
-      return;
-    }
-    final origen = LatLng(oLat, oLng);
-
-    final km = _kmEntre(origen, destino);
-    final precios = _calcularPrecios(km);
-    final precioLocal = precios['local'];
-    final precioCadete = precios['cadete'];
-    final now = Timestamp.now();
-
-    final batch = FirebaseFirestore.instance.batch();
-
-    final refHistGeneral =
-        FirebaseFirestore.instance.collection('pedidos').doc(docId);
-
-    // Copiar a historial general
-    batch.set(refHistGeneral, {
-      ...data,
-      'estado': 'entregado',
-      'fechaEntregado': now,
-      'distancia_km': km,
-      'montoTotal': precioLocal,
-      'montoCadete': precioCadete,
-    });
-
-    // Borrar del mapa
-    batch.delete(refEnCurso);
-
-    // Historial por usuario (local y cadete)
-    final localData = locDoc.data() ?? {};
-    final cadeteDoc = await FirebaseFirestore.instance
-        .collection('usuarios')
-        .doc(cadete.uid)
-        .get();
-
-    final nombreLocal = (localData['nombre'] ?? 'Local').toString();
-    final nombreCadete = (cadeteDoc.data()?['nombre'] ?? 'Cadete').toString();
-    final idCadete = (cadeteDoc.data()?['id'] ?? cadete.uid).toString();
-
-    final histLocalRef = FirebaseFirestore.instance
-        .collection('usuarios')
-        .doc(idLocal)
-        .collection('historial')
-        .doc();
-    batch.set(histLocalRef, {
-      'cliente':
-          (data['clienteNombre'] ?? data['cliente'] ?? 'Cliente').toString(),
-      'distancia': km,
-      'montoTotal': precioLocal,
-      'fecha': now,
-      'estado': 'entregado',
-      'cadeteNombre': nombreCadete,
-      'idCadete': idCadete,
-    });
-
-    final histCadeteRef = FirebaseFirestore.instance
-        .collection('usuarios')
-        .doc(cadete.uid)
-        .collection('historial')
-        .doc();
-    batch.set(histCadeteRef, {
-      'cliente':
-          (data['clienteNombre'] ?? data['cliente'] ?? 'Cliente').toString(),
-      'distancia': km,
-      'montoCadete': precioCadete,
-      'fecha': now,
-      'estado': 'entregado',
-      'localNombre': nombreLocal,
-    });
-
-    await batch.commit();
-
-    messenger.showSnackBar(
-      const SnackBar(content: Text('Pedido entregado')),
-    );
   }
 
   @override
@@ -469,7 +459,6 @@ class ListosParaRetiroScreen extends StatelessWidget {
                                             await _entregarPedido(
                                               context,
                                               docId: d.id,
-                                              data: data,
                                             );
                                           }
                                         },
